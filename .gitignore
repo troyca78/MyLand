@@ -1,0 +1,8 @@
+logs/
+__pycache__/
+*.tmp
+.env
+.omc/
+/data/
+/scripts/
+/update.bat

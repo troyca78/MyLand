@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>실거래가 비교</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff;
+    --text: #191919; --text-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+    --ca: #257de0; --cb: #f47230;
+    --wash: rgba(11,11,11,0.05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919;
+      --text: #efefef; --text-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+      --ca: #338ced; --cb: #e76624;
+      --wash: rgba(255,255,255,0.07);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--page); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 16px 14px 40px; }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  h2 { font-size: 15px; margin: 0 0 2px; }
+  .sub { color: var(--text-2); font-size: 13px; margin: 0; }
+  .filters { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 16px 0 12px; }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; }
+  .seg button {
+    font: inherit; font-size: 14px; color: var(--text); background: var(--surface);
+    border: 1px solid var(--border); border-radius: 8px; padding: 7px 12px; cursor: pointer;
+  }
+  .seg button:hover { background: var(--wash); }
+  .seg button[aria-pressed="true"] { background: var(--text); color: var(--surface); border-color: var(--text); font-weight: 600; }
+  .seg button small { font-weight: 400; opacity: .75; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  @media (max-width: 560px) { .tiles { grid-template-columns: 1fr 1fr; } .tiles .tile:last-child { grid-column: 1 / -1; } }
+  .card, .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+  .tile { padding: 12px 14px; }
+  .tile .name { font-size: 13px; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
+  .tile .val { font-size: 26px; font-weight: 700; line-height: 1.25; }
+  .tile .note { font-size: 12px; color: var(--text-2); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .card { padding: 14px; margin-top: 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-2); margin: 8px 0 6px; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .key { width: 18px; height: 0; border-top: 2px solid; flex: none; }
+  .key.dash { border-top-style: dashed; }
+  .box { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .plot { position: relative; height: 300px; }
+  .plot.short { height: 220px; }
+  .tip {
+    position: absolute; top: 6px; pointer-events: none; display: none; z-index: 2;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.14); padding: 8px 10px; font-size: 12px; min-width: 150px;
+  }
+  .tip .t { color: var(--text-2); margin-bottom: 4px; }
+  .tip .r { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .tip .r b { font-size: 13px; }
+  .tip .r i { font-style: normal; color: var(--text-2); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  th { color: var(--text-2); font-weight: 500; font-size: 12px; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  td small { color: var(--text-2); display: block; }
+  .cx { display: inline-flex; align-items: center; gap: 6px; }
+  .badge { font-size: 11px; font-weight: 600; border: 1px solid var(--text); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
+  .scroll { overflow-x: auto; }
+  details summary { cursor: pointer; font-size: 13px; color: var(--text-2); padding: 4px 0; }
+  .empty { padding: 28px 8px; text-align: center; color: var(--text-2); }
+  footer { color: var(--text-2); font-size: 12px; margin-top: 16px; }
+  .lock { max-width: 360px; margin: 40px auto 0; padding: 20px; }
+  .lock label { display: block; font-weight: 600; margin-bottom: 8px; }
+  .lock input, .lock button { font: inherit; width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--axis); }
+  .lock input { background: var(--surface); color: var(--text); }
+  .lock button { margin-top: 10px; background: var(--text); color: var(--surface); border-color: var(--text); font-weight: 600; cursor: pointer; }
+  .lock button:disabled { opacity: .5; cursor: default; }
+  .lock .msg { min-height: 20px; margin: 8px 0 0; font-size: 13px; }
+  .linkbtn { font: inherit; font-size: 12px; color: var(--text-2); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">실거래가 비교</h1>
+  <p class="sub" id="updated">데이터를 불러오는 중…</p>
+
+  <form class="card lock" id="lock" hidden>
+    <label for="pw">암호를 입력하세요</label>
+    <input id="pw" type="password" autocomplete="current-password" required>
+    <button type="submit" id="unlock">열기</button>
+    <p class="msg" id="lockMsg" role="alert"></p>
+  </form>
+
+  <div id="app" hidden>
+    <div class="filters">
+      <div class="seg" id="sizes" role="group" aria-label="평형 선택"></div>
+      <div class="seg" id="periods" role="group" aria-label="기간 선택"></div>
+    </div>
+
+    <div class="tiles" id="tiles"></div>
+
+    <section class="card">
+      <h2>실거래가 추이</h2>
+      <p class="sub">선은 월평균, 점은 개별 거래입니다.</p>
+      <div class="legend" id="legend1"></div>
+      <div class="plot"><canvas id="c1" aria-label="월평균 실거래가 추이 그래프" role="img"></canvas><div class="tip" id="tip1"></div></div>
+    </section>
+
+    <section class="card" id="gapCard">
+      <h2 id="gapTitle">가격 차이</h2>
+      <p class="sub">두 단지 모두 거래가 있는 달의 월평균 차이입니다.</p>
+      <div class="legend" id="legend2"></div>
+      <div class="plot short"><canvas id="c2" aria-label="월별 가격 차이 그래프" role="img"></canvas></div>
+    </section>
+
+    <section class="card">
+      <h2>최근 거래</h2>
+      <p class="sub">선택한 평형의 최근 계약 20건. ‘신규’는 최근 7일 안에 새로 공개된 거래입니다.</p>
+      <div class="scroll"><table id="recent"></table></div>
+    </section>
+
+    <section class="card">
+      <details>
+        <summary>월별 평균 표로 보기</summary>
+        <div class="scroll"><table id="monthly"></table></div>
+      </details>
+    </section>
+  </div>
+
+  <div class="card empty" id="empty" hidden></div>
+
+  <footer id="foot" hidden>
+    출처: 국토교통부 실거래가 공개시스템(공공데이터포털 오픈API). 계약 해제 건은 제외했습니다.
+    실거래 신고는 계약 후 30일까지 가능해 최근 한 달 거래는 나중에 추가될 수 있습니다.
+    <br><button type="button" class="linkbtn" id="forget">이 기기에 저장된 암호 지우기</button>
+  </footer>
+</main>
+
+<script src="vendor/chart.umd.js"></script>
+<script>
+(function () {
+  'use strict';
+  var CX = {}, A = null, B = null, SERIES = [];  // 단지 정보는 복호화한 데이터에서 채운다
+  var PYEONG = { 59: '25평형', 84: '34평형' };
+  var PERIODS = [{ id: 12, label: '1년' }, { id: 36, label: '3년' }, { id: 0, label: '전체' }];
+  var state = { size: null, period: 36 };
+  var data = null, charts = {}, hoverMi = null;
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function alpha(hex, a) {
+    var n = parseInt(hex.slice(1), 16);
+    return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+  }
+  function eok(manwon) { return (manwon / 10000).toFixed(2).replace(/\.?0+$/, '') + '억'; }
+  function eokSigned(manwon) { return (manwon > 0 ? '+' : manwon < 0 ? '−' : '') + eok(Math.abs(manwon)); }
+  function won(manwon) {
+    var e = Math.floor(manwon / 10000), r = manwon % 10000;
+    return (e ? e + '억' : '') + (r ? ' ' + r.toLocaleString('ko-KR') : '') + (e ? '' : '만');
+  }
+  function miOf(d) { return +d.slice(0, 4) * 12 + (+d.slice(5, 7) - 1); }
+  function miLabel(mi, long) {
+    var y = Math.floor(mi / 12), m = mi % 12 + 1;
+    return long ? y + '년 ' + m + '월' : String(y).slice(2) + '.' + (m < 10 ? '0' : '') + m;
+  }
+  function typeLabel(r) {
+    if (r.t !== 'right') return '매매';
+    return r.k === '입' ? '입주권' : r.k === '분' ? '분양권' : '분양권·입주권';
+  }
+
+  // ---- 데이터 가공 -------------------------------------------------------
+  // 전용면적 정수부로 묶되, 136.63㎡처럼 바로 위 평형(137㎡)에 붙는 면적은 그쪽으로 합친다.
+  var floors = null;
+  function sizeOf(r) {
+    if (!floors) { floors = {}; data.trades.forEach(function (t) { floors[Math.floor(t.a)] = true; }); }
+    var f = Math.floor(r.a);
+    return (r.a - f >= 0.5 && floors[f + 1]) ? f + 1 : f;
+  }
+
+  function sizeList() {
+    var by = {};
+    data.trades.forEach(function (r) { var s = sizeOf(r); (by[s] = by[s] || {})[r.c] = true; });
+    return Object.keys(by).map(Number).sort(function (a, b) {
+      var ca = Object.keys(by[a]).length, cb = Object.keys(by[b]).length;
+      return cb - ca || a - b;
+    }).map(function (s) { return { size: s, only: Object.keys(by[s]).length === 1 ? Object.keys(by[s])[0] : null }; });
+  }
+
+  function range() {
+    var last = miOf(data.updated_at), first = Infinity;
+    data.trades.forEach(function (r) { if (sizeOf(r) === state.size) first = Math.min(first, miOf(r.d)); });
+    if (first === Infinity) first = last;
+    if (state.period) first = Math.max(first, last - state.period + 1);
+    return { min: first, max: last + 1 };
+  }
+
+  function selected() {
+    var rg = range();
+    return data.trades.filter(function (r) {
+      var mi = miOf(r.d);
+      return sizeOf(r) === state.size && mi >= rg.min && mi < rg.max;
+    });
+  }
+
+  // 반환: { '단지id|trade': { mi: {sum,n,avg} }, ... }
+  function monthly(rows) {
+    var g = {};
+    rows.forEach(function (r) {
+      var k = r.c + '|' + r.t, mi = miOf(r.d);
+      var o = (g[k] = g[k] || {}); var c = (o[mi] = o[mi] || { sum: 0, n: 0 });
+      c.sum += r.p; c.n++;
+    });
+    Object.keys(g).forEach(function (k) {
+      Object.keys(g[k]).forEach(function (mi) { g[k][mi].avg = g[k][mi].sum / g[k][mi].n; });
+    });
+    return g;
+  }
+  // 한 단지의 그 달 대표값: 매매 우선, 없으면 분양권·입주권
+  function repOf(g, c, mi) {
+    var t = g[c + '|trade'] && g[c + '|trade'][mi];
+    if (t) return { avg: t.avg, n: t.n, t: 'trade' };
+    var r = g[c + '|right'] && g[c + '|right'][mi];
+    return r ? { avg: r.avg, n: r.n, t: 'right' } : null;
+  }
+  function latestOf(g, c, rg) {
+    for (var mi = rg.max - 1; mi >= rg.min; mi--) { var v = repOf(g, c, mi); if (v) { v.mi = mi; return v; } }
+    return null;
+  }
+
+  // ---- 컨트롤 ------------------------------------------------------------
+  function buildControls() {
+    var sizes = sizeList();
+    if (state.size == null) {
+      var common = sizes.filter(function (s) { return !s.only; }).map(function (s) { return s.size; });
+      state.size = common.indexOf(84) >= 0 ? 84 : (common[0] != null ? common[0] : sizes[0].size);
+    }
+    var box = $('sizes'); box.textContent = '';
+    sizes.forEach(function (s) {
+      var b = el('button', null, '전용 ' + s.size + '㎡');
+      var extra = s.only ? CX[s.only].label + '만' : PYEONG[s.size];
+      if (extra) { b.appendChild(document.createTextNode(' ')); b.appendChild(el('small', null, extra)); }
+      b.type = 'button'; b.setAttribute('aria-pressed', String(s.size === state.size));
+      b.onclick = function () { state.size = s.size; buildControls(); render(); };
+      box.appendChild(b);
+    });
+    var pb = $('periods'); pb.textContent = '';
+    PERIODS.forEach(function (p) {
+      var b = el('button', null, p.label);
+      b.type = 'button'; b.setAttribute('aria-pressed', String(p.id === state.period));
+      b.onclick = function () { state.period = p.id; buildControls(); render(); };
+      pb.appendChild(b);
+    });
+  }
+
+  // ---- 요약 타일 ---------------------------------------------------------
+  function renderTiles(g, rg) {
+    var box = $('tiles'); box.textContent = '';
+    var latest = {};
+    [A, B].forEach(function (c) {
+      var v = latest[c] = latestOf(g, c, rg);
+      var t = el('div', 'tile'), name = el('div', 'name');
+      var d = el('span', 'dot'); d.style.background = css(CX[c].v);
+      name.appendChild(d); name.appendChild(document.createTextNode(CX[c].label));
+      t.appendChild(name);
+      t.appendChild(el('div', 'val', v ? eok(v.avg) : '–'));
+      t.appendChild(el('div', 'note', v
+        ? miLabel(v.mi, true) + ' · ' + v.n + '건 평균' + (v.t === 'right' ? ' (분양권·입주권)' : '')
+        : '이 기간에 거래 없음'));
+      box.appendChild(t);
+    });
+    var t = el('div', 'tile');
+    t.appendChild(el('div', 'name', '가격 차이'));
+    var a = latest[A], b = latest[B];
+    if (a && b) {
+      var diff = a.avg - b.avg;
+      t.appendChild(el('div', 'val', eokSigned(diff)));
+      var pct = Math.round(Math.abs(diff) / Math.min(a.avg, b.avg) * 100);
+      t.appendChild(el('div', 'note', diff === 0 ? '두 단지 가격이 같음'
+        : CX[diff > 0 ? A : B].label + ' 쪽이 ' + pct + '% 높음 (각 단지 최근 거래월 기준)'));
+    } else {
+      t.appendChild(el('div', 'val', '–'));
+      t.appendChild(el('div', 'note', '한 단지에만 있는 평형이거나 거래가 없어 비교할 수 없음'));
+    }
+    box.appendChild(t);
+  }
+
+  // ---- 그래프 공통 -------------------------------------------------------
+  function xScale(rg) {
+    var span = rg.max - rg.min, narrow = window.innerWidth < 560;
+    var step = [1, 2, 3, 6, 12, 24].filter(function (s) { return span / s <= (narrow ? 6 : 10); })[0] || 24;
+    return {
+      type: 'linear', min: rg.min, max: rg.max,
+      grid: { display: false }, border: { color: css('--axis') },
+      ticks: {
+        stepSize: step, color: css('--text-2'), maxRotation: 0, font: { size: 11 },
+        callback: function (v) { return Number.isInteger(v) ? miLabel(v) : ''; }
+      }
+    };
+  }
+  function yScale() {
+    return {
+      grid: { color: css('--grid') }, border: { display: false },
+      ticks: { color: css('--text-2'), font: { size: 11 }, maxTicksLimit: 6, callback: function (v) { return v + '억'; } }
+    };
+  }
+  function legendItem(box, kind, color, text) {
+    var s = el('span'), k = el('i', kind);
+    if (kind.indexOf('key') === 0) k.style.borderTopColor = color; else k.style.background = color;
+    s.appendChild(k); s.appendChild(document.createTextNode(text)); box.appendChild(s);
+  }
+
+  var crosshair = {
+    id: 'crosshair',
+    afterDatasetsDraw: function (chart) {
+      if (hoverMi == null) return;
+      var x = chart.scales.x.getPixelForValue(hoverMi + 0.5), a = chart.chartArea, ctx = chart.ctx;
+      if (x < a.left || x > a.right) return;
+      ctx.save(); ctx.strokeStyle = css('--axis'); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, a.top); ctx.lineTo(x, a.bottom); ctx.stroke(); ctx.restore();
+    }
+  };
+
+  // ---- 그래프 1: 추이 ----------------------------------------------------
+  function renderTrend(rows, g, rg) {
+    var surface = css('--surface'), sets = [], lg = $('legend1'); lg.textContent = '';
+    SERIES.forEach(function (s) {
+      if (!g[s.k]) return;
+      var color = css(CX[s.c].v);
+      var pts = rows.filter(function (r) { return r.c + '|' + r.t === s.k; }).map(function (r) {
+        var days = new Date(+r.d.slice(0, 4), +r.d.slice(5, 7), 0).getDate();
+        return { x: miOf(r.d) + (+r.d.slice(8, 10) - 0.5) / days, y: r.p / 10000 };
+      });
+      sets.push({
+        data: pts, showLine: false, pointRadius: 2.5, pointHoverRadius: 2.5,
+        pointStyle: s.dash ? 'triangle' : 'circle',
+        pointBackgroundColor: alpha(color, s.dash ? 0 : 0.3), pointBorderColor: alpha(color, s.dash ? 0.6 : 0),
+        pointBorderWidth: s.dash ? 1 : 0, order: 2
+      });
+      var line = Object.keys(g[s.k]).map(Number).sort(function (a, b) { return a - b; })
+        .map(function (mi) { return { x: mi + 0.5, y: g[s.k][mi].avg / 10000 }; });
+      sets.push({
+        data: line, borderColor: color, borderWidth: 2, borderDash: s.dash ? [5, 4] : [],
+        pointRadius: 3, pointHoverRadius: 3, pointBackgroundColor: color,
+        pointBorderColor: surface, pointBorderWidth: 1.5, tension: 0, order: 1
+      });
+      legendItem(lg, s.dash ? 'key dash' : 'key', color, s.name);
+    });
+    if (charts.c1) charts.c1.destroy();
+    charts.c1 = new Chart($('c1'), {
+      type: 'line', data: { datasets: sets }, plugins: [crosshair],
+      options: {
+        parsing: false, animation: false, responsive: true, maintainAspectRatio: false,
+        events: [], plugins: { legend: { display: false }, tooltip: { enabled: false } },
+        scales: { x: xScale(rg), y: yScale() }
+      }
+    });
+  }
+
+  function bindTrendHover(g, rg) {
+    var cv = $('c1'), tip = $('tip1');
+    function hide() { hoverMi = null; tip.style.display = 'none'; if (charts.c1) charts.c1.draw(); }
+    function move(ev) {
+      var ch = charts.c1; if (!ch) return;
+      var rect = cv.getBoundingClientRect();
+      var px = (ev.touches ? ev.touches[0].clientX : ev.clientX) - rect.left;
+      var mi = Math.floor(ch.scales.x.getValueForPixel(px));
+      mi = Math.max(cv._rg.min, Math.min(cv._rg.max - 1, mi));
+      var rowsHere = SERIES.filter(function (s) { return cv._g[s.k] && cv._g[s.k][mi]; });
+      hoverMi = mi; ch.draw();
+      tip.textContent = '';
+      tip.appendChild(el('div', 't', miLabel(mi, true)));
+      if (!rowsHere.length) tip.appendChild(el('div', 'r', '거래 없음'));
+      rowsHere.forEach(function (s) {
+        var m = cv._g[s.k][mi], r = el('div', 'r'), k = el('i', s.dash ? 'key dash' : 'key');
+        k.style.borderTopColor = css(CX[s.c].v);
+        r.appendChild(k); r.appendChild(el('b', null, eok(m.avg)));
+        r.appendChild(el('i', null, s.name + ' · ' + m.n + '건'));
+        tip.appendChild(r);
+      });
+      tip.style.display = 'block';
+      var x = ch.scales.x.getPixelForValue(mi + 0.5), w = tip.offsetWidth;
+      tip.style.left = Math.max(0, Math.min(rect.width - w, x + 12 + w > rect.width ? x - 12 - w : x + 12)) + 'px';
+    }
+    cv.addEventListener('mousemove', move);
+    cv.addEventListener('mouseleave', hide);
+    cv.addEventListener('touchstart', move, { passive: true });
+    cv.addEventListener('touchmove', move, { passive: true });
+    document.addEventListener('touchstart', function (e) { if (e.target !== cv) hide(); }, { passive: true });
+  }
+
+  // ---- 그래프 2: 차이 ----------------------------------------------------
+  function gapRows(g, rg) {
+    var out = [];
+    for (var mi = rg.min; mi < rg.max; mi++) {
+      var a = repOf(g, A, mi), b = repOf(g, B, mi);
+      if (a && b) out.push({ mi: mi, a: a, b: b, diff: a.avg - b.avg });
+    }
+    return out;
+  }
+  function renderGap(gaps, rg) {
+    var card = $('gapCard'), lg = $('legend2'); lg.textContent = '';
+    if (charts.c2) { charts.c2.destroy(); charts.c2 = null; }
+    card.hidden = !gaps.length;
+    if (!gaps.length) return;
+    var cs = css(CX[A].v), ct = css(CX[B].v);
+    function isRight(r) { return r.a.t === 'right' || r.b.t === 'right'; }
+    function color(r) { return alpha(r.diff >= 0 ? cs : ct, isRight(r) ? 0.45 : 1); }
+    legendItem(lg, 'box', cs, CX[A].label + ' 쪽이 더 높음');
+    if (gaps.some(function (r) { return r.diff < 0; })) legendItem(lg, 'box', ct, CX[B].label + ' 쪽이 더 높음');
+    if (gaps.some(isRight)) legendItem(lg, 'box', alpha(cs, 0.45), '분양권·입주권 거래 기준');
+    charts.c2 = new Chart($('c2'), {
+      type: 'bar',
+      data: { datasets: [{
+        data: gaps.map(function (r) { return { x: r.mi + 0.5, y: r.diff / 10000 }; }),
+        backgroundColor: gaps.map(color), hoverBackgroundColor: gaps.map(color),
+        hoverBorderColor: css('--text'), hoverBorderWidth: 1.5,
+        borderRadius: 4, maxBarThickness: 22, barPercentage: 0.9, categoryPercentage: 1
+      }] },
+      options: {
+        parsing: false, animation: false, responsive: true, maintainAspectRatio: false,
+        interaction: { mode: 'nearest', axis: 'x', intersect: false },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            displayColors: false,
+            callbacks: {
+              title: function (it) { return miLabel(gaps[it[0].dataIndex].mi, true); },
+              label: function (it) {
+                var r = gaps[it.dataIndex];
+                return ['차이 ' + eokSigned(r.diff),
+                  CX[A].label + ' ' + eok(r.a.avg) + ' (' + r.a.n + '건' + (r.a.t === 'right' ? ', 분양권·입주권' : '') + ')',
+                  CX[B].label + ' ' + eok(r.b.avg) + ' (' + r.b.n + '건' + (r.b.t === 'right' ? ', 분양권·입주권' : '') + ')'];
+              }
+            }
+          }
+        },
+        scales: { x: xScale(rg), y: yScale() }
+      }
+    });
+  }
+
+  // ---- 표 ---------------------------------------------------------------
+  function headRow(table, cols) {
+    var tr = el('tr');
+    cols.forEach(function (c) { tr.appendChild(el('th', c[1] ? 'num' : null, c[0])); });
+    table.appendChild(tr);
+  }
+  function cxCell(c) {
+    var td = el('td'), w = el('span', 'cx'), d = el('span', 'dot');
+    d.style.background = css(CX[c].v); w.appendChild(d); w.appendChild(document.createTextNode(CX[c].label));
+    td.appendChild(w); return td;
+  }
+  function renderRecent(rows) {
+    var t = $('recent'); t.textContent = '';
+    if (!rows.length) { t.appendChild(el('caption', 'empty', '이 기간에 거래가 없습니다.')); return; }
+    headRow(t, [['계약일'], ['단지'], ['층', 1], ['가격', 1], ['구분']]);
+    var cutoff = new Date(new Date(data.updated_at).getTime() - 7 * 864e5).toISOString().slice(0, 10);
+    rows.slice().sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; }).slice(0, 20).forEach(function (r) {
+      var tr = el('tr'), d = el('td', null, r.d.slice(2).replace(/-/g, '.'));
+      if (r.s && r.s >= cutoff) d.appendChild(el('span', 'badge', '신규'));
+      tr.appendChild(d);
+      var c = cxCell(r.c); c.appendChild(el('small', null, '전용 ' + r.a + '㎡')); tr.appendChild(c);
+      tr.appendChild(el('td', 'num', r.f == null ? '–' : r.f + '층'));
+      tr.appendChild(el('td', 'num', won(r.p)));
+      var k = el('td', null, typeLabel(r)); if (r.g) k.appendChild(el('small', null, r.g)); tr.appendChild(k);
+      t.appendChild(tr);
+    });
+  }
+  function renderMonthly(g, rg) {
+    var t = $('monthly'); t.textContent = '';
+    headRow(t, [['월'], [CX[A].label, 1], [CX[B].label, 1], ['차이', 1]]);
+    for (var mi = rg.max - 1; mi >= rg.min; mi--) {
+      var a = repOf(g, A, mi), b = repOf(g, B, mi);
+      if (!a && !b) continue;
+      var tr = el('tr'); tr.appendChild(el('td', null, miLabel(mi)));
+      [a, b].forEach(function (v) {
+        var td = el('td', 'num', v ? eok(v.avg) : '–');
+        if (v) td.appendChild(el('small', null, v.n + '건' + (v.t === 'right' ? ' · 분양권·입주권' : '')));
+        tr.appendChild(td);
+      });
+      tr.appendChild(el('td', 'num', a && b ? eokSigned(a.avg - b.avg) : '–'));
+      t.appendChild(tr);
+    }
+  }
+
+  // ---- 전체 렌더 ---------------------------------------------------------
+  function render() {
+    var rg = range(), rows = selected(), g = monthly(rows);
+    var cv = $('c1'); cv._g = g; cv._rg = rg;
+    hoverMi = null; $('tip1').style.display = 'none';
+    renderTiles(g, rg);
+    renderTrend(rows, g, rg);
+    renderGap(gapRows(g, rg), rg);
+    renderRecent(rows);
+    renderMonthly(g, rg);
+  }
+
+  function showEmpty(msg) {
+    $('updated').textContent = '';
+    var e = $('empty'); e.textContent = msg; e.hidden = false;
+  }
+
+  function start(json) {
+    if (!json.trades || !json.trades.length || !json.complexes || json.complexes.length < 2) {
+      showEmpty('아직 수집된 거래 데이터가 없습니다.'); return;
+    }
+    data = json;
+    A = json.complexes[0].id; B = json.complexes[1].id;
+    CX[A] = { label: json.complexes[0].label, v: '--ca' };
+    CX[B] = { label: json.complexes[1].label, v: '--cb' };
+    SERIES = [];
+    [A, B].forEach(function (c) {
+      SERIES.push({ k: c + '|trade', c: c, name: CX[c].label + ' 매매', dash: false });
+      SERIES.push({ k: c + '|right', c: c, name: CX[c].label + ' 분양권·입주권', dash: true });
+    });
+    var title = CX[A].label + ' vs ' + CX[B].label + ' 실거래가';
+    $('title').textContent = title; document.title = title;
+    $('gapTitle').textContent = '가격 차이 (' + CX[A].label + ' − ' + CX[B].label + ')';
+    var u = new Date(json.updated_at);
+    $('updated').textContent = '마지막 갱신 ' + u.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'long', timeStyle: 'short' })
+      + ' · 총 ' + json.trades.length.toLocaleString('ko-KR') + '건';
+    $('lock').hidden = true; $('app').hidden = false; $('foot').hidden = false;
+    buildControls();
+    bindTrendHover();
+    render();
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
+    var tm; window.addEventListener('resize', function () { clearTimeout(tm); tm = setTimeout(render, 200); });
+  }
+
+  // ---- 잠금 해제 ---------------------------------------------------------
+  // 데이터 파일은 AES-GCM 으로 암호화되어 있고, 키는 암호에서 PBKDF2 로 만든다.
+  // 맞는 키는 이 기기의 localStorage 에 저장해 다음부터 묻지 않는다.
+  var enc = null;
+  function b64(s) { var b = atob(s), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+  function toB64(buf) { var a = new Uint8Array(buf), s = ''; for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s); }
+  function storeKey() { return 'key:' + enc.salt; }
+  function deriveKey(password) {
+    return crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits'])
+      .then(function (k) {
+        return crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: b64(enc.salt), iterations: enc.iter }, k, 256);
+      });
+  }
+  function decrypt(rawKey) {
+    return crypto.subtle.importKey('raw', rawKey, 'AES-GCM', false, ['decrypt'])
+      .then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(enc.iv) }, k, b64(enc.ct)); })
+      .then(function (buf) { return JSON.parse(new TextDecoder().decode(buf)); });
+  }
+  function askPassword() {
+    $('updated').textContent = '';
+    $('lock').hidden = false; $('pw').focus();
+  }
+  $('lock').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var btn = $('unlock'), msg = $('lockMsg'), raw;
+    btn.disabled = true; msg.textContent = '확인하는 중…';
+    deriveKey($('pw').value.trim())
+      .then(function (bits) { raw = bits; return decrypt(bits); })
+      .then(function (json) {
+        try { localStorage.setItem(storeKey(), toB64(raw)); } catch (e) { /* 저장 불가여도 이번 접속은 계속 */ }
+        msg.textContent = ''; $('pw').value = '';
+        start(json);
+      })
+      .catch(function () { msg.textContent = '암호가 맞지 않습니다.'; $('pw').select(); })
+      .then(function () { btn.disabled = false; });
+  });
+  $('forget').addEventListener('click', function () {
+    try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('key:') === 0) localStorage.removeItem(k); }); } catch (e) {}
+    location.reload();
+  });
+
+  if (!window.crypto || !crypto.subtle) {
+    showEmpty('이 브라우저에서는 열 수 없습니다. 주소가 https:// 로 시작하는지 확인하세요.');
+  } else {
+    fetch('data/trades.enc.json?t=' + Date.now())
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (json) {
+        enc = json;
+        var saved = null;
+        try { saved = localStorage.getItem(storeKey()); } catch (e) {}
+        if (!saved) { askPassword(); return; }
+        return decrypt(b64(saved)).then(start, askPassword);
+      })
+      .catch(function () { showEmpty('데이터 파일을 불러오지 못했습니다.'); });
+  }
+})();
+</script>
+</body>
+</html>
