@@ -11,7 +11,7 @@
     --page: #f9f9f9; --surface: #ffffff;
     --text: #191919; --text-2: #666666;
     --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
-    --ca: #257de0; --cb: #f47230;
+    --c0: #257de0; --c1: #00b894; --c2: #6a4ce2; --cb: #f47230;
     --wash: rgba(11,11,11,0.05);
   }
   @media (prefers-color-scheme: dark) {
@@ -20,7 +20,7 @@
       --page: #0b0b0b; --surface: #191919;
       --text: #efefef; --text-2: #9c9c9c;
       --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
-      --ca: #338ced; --cb: #e76624;
+      --c0: #338ced; --c1: #00a888; --c2: #9887ef; --cb: #e76624;
       --wash: rgba(255,255,255,0.07);
     }
   }
@@ -33,7 +33,12 @@
   h1 { font-size: 20px; margin: 4px 0 2px; }
   h2 { font-size: 15px; margin: 0 0 2px; }
   .sub { color: var(--text-2); font-size: 13px; margin: 0; }
-  .filters { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 16px 0 12px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 16px 0 12px; align-items: center; }
+  .pick { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); flex: 1 1 100%; }
+  .pick select {
+    font: inherit; font-size: 15px; font-weight: 600; color: var(--text); background: var(--surface);
+    border: 1px solid var(--axis); border-radius: 8px; padding: 8px 10px; min-width: 180px; max-width: 100%;
+  }
   .seg { display: flex; flex-wrap: wrap; gap: 6px; }
   .seg button {
     font: inherit; font-size: 14px; color: var(--text); background: var(--surface);
@@ -102,6 +107,7 @@
 
   <div id="app" hidden>
     <div class="filters">
+      <label class="pick">비교 단지 <select id="cmp"></select></label>
       <div class="seg" id="sizes" role="group" aria-label="평형 선택"></div>
       <div class="seg" id="periods" role="group" aria-label="기간 선택"></div>
     </div>
@@ -149,7 +155,8 @@
 <script>
 (function () {
   'use strict';
-  var CX = {}, A = null, B = null, SERIES = [];  // 단지 정보는 복호화한 데이터에서 채운다
+  // 단지 정보는 복호화한 데이터에서 채운다. B = 기준 단지(고정), A = 드롭다운으로 고른 비교 단지.
+  var CX = {}, A = null, B = null, SERIES = [], COMPARE = [], rows2 = [];
   var PYEONG = { 59: '25평형', 84: '34평형' };
   var PERIODS = [{ id: 12, label: '1년' }, { id: 36, label: '3년' }, { id: 0, label: '전체' }];
   var state = { size: null, period: 36 };
@@ -187,14 +194,14 @@
   // 전용면적 정수부로 묶되, 136.63㎡처럼 바로 위 평형(137㎡)에 붙는 면적은 그쪽으로 합친다.
   var floors = null;
   function sizeOf(r) {
-    if (!floors) { floors = {}; data.trades.forEach(function (t) { floors[Math.floor(t.a)] = true; }); }
+    if (!floors) { floors = {}; rows2.forEach(function (t) { floors[Math.floor(t.a)] = true; }); }
     var f = Math.floor(r.a);
     return (r.a - f >= 0.5 && floors[f + 1]) ? f + 1 : f;
   }
 
   function sizeList() {
     var by = {};
-    data.trades.forEach(function (r) { var s = sizeOf(r); (by[s] = by[s] || {})[r.c] = true; });
+    rows2.forEach(function (r) { var s = sizeOf(r); (by[s] = by[s] || {})[r.c] = true; });
     return Object.keys(by).map(Number).sort(function (a, b) {
       var ca = Object.keys(by[a]).length, cb = Object.keys(by[b]).length;
       return cb - ca || a - b;
@@ -203,7 +210,7 @@
 
   function range() {
     var last = miOf(data.updated_at), first = Infinity;
-    data.trades.forEach(function (r) { if (sizeOf(r) === state.size) first = Math.min(first, miOf(r.d)); });
+    rows2.forEach(function (r) { if (sizeOf(r) === state.size) first = Math.min(first, miOf(r.d)); });
     if (first === Infinity) first = last;
     if (state.period) first = Math.max(first, last - state.period + 1);
     return { min: first, max: last + 1 };
@@ -211,7 +218,7 @@
 
   function selected() {
     var rg = range();
-    return data.trades.filter(function (r) {
+    return rows2.filter(function (r) {
       var mi = miOf(r.d);
       return sizeOf(r) === state.size && mi >= rg.min && mi < rg.max;
     });
@@ -245,7 +252,7 @@
   // ---- 컨트롤 ------------------------------------------------------------
   function buildControls() {
     var sizes = sizeList();
-    if (state.size == null) {
+    if (state.size == null || !sizes.some(function (s) { return s.size === state.size; })) {
       var common = sizes.filter(function (s) { return !s.only; }).map(function (s) { return s.size; });
       state.size = common.indexOf(84) >= 0 ? 84 : (common[0] != null ? common[0] : sizes[0].size);
     }
@@ -520,26 +527,46 @@
       showEmpty('아직 수집된 거래 데이터가 없습니다.'); return;
     }
     data = json;
-    A = json.complexes[0].id; B = json.complexes[1].id;
-    CX[A] = { label: json.complexes[0].label, v: '--ca' };
-    CX[B] = { label: json.complexes[1].label, v: '--cb' };
-    SERIES = [];
-    [A, B].forEach(function (c) {
-      SERIES.push({ k: c + '|trade', c: c, name: CX[c].label + ' 매매', dash: false });
-      SERIES.push({ k: c + '|right', c: c, name: CX[c].label + ' 분양권·입주권', dash: true });
+    B = json.base || json.complexes[json.complexes.length - 1].id;
+    COMPARE = [];
+    json.complexes.forEach(function (c) {
+      if (c.id === B) { CX[c.id] = { label: c.label, v: '--cb' }; return; }
+      CX[c.id] = { label: c.label, v: '--c' + (COMPARE.length % 3) };  // 비교 단지마다 고유 색
+      COMPARE.push(c.id);
     });
-    var title = CX[A].label + ' vs ' + CX[B].label + ' 실거래가';
-    $('title').textContent = title; document.title = title;
-    $('gapTitle').textContent = '가격 차이 (' + CX[A].label + ' − ' + CX[B].label + ')';
+    var sel = $('cmp');
+    COMPARE.forEach(function (id) { var o = el('option', null, CX[id].label); o.value = id; sel.appendChild(o); });
+    var saved = null;
+    try { saved = localStorage.getItem('cmp'); } catch (e) {}
+    pickCompare(COMPARE.indexOf(saved) >= 0 ? saved : COMPARE[0]);
+    sel.onchange = function () {
+      try { localStorage.setItem('cmp', sel.value); } catch (e) {}
+      pickCompare(sel.value); buildControls(); render();
+    };
     var u = new Date(json.updated_at);
     $('updated').textContent = '마지막 갱신 ' + u.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'long', timeStyle: 'short' })
-      + ' · 총 ' + json.trades.length.toLocaleString('ko-KR') + '건';
+      + ' · ' + json.complexes.length + '개 단지 총 ' + json.trades.length.toLocaleString('ko-KR') + '건';
     $('lock').hidden = true; $('app').hidden = false; $('foot').hidden = false;
     buildControls();
     bindTrendHover();
     render();
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
     var tm; window.addEventListener('resize', function () { clearTimeout(tm); tm = setTimeout(render, 200); });
+  }
+
+  // 비교 단지를 바꾼다: 두 단지의 거래만 추리고, 그래프 계열·제목을 다시 만든다.
+  function pickCompare(id) {
+    A = id; $('cmp').value = id;
+    rows2 = data.trades.filter(function (r) { return r.c === A || r.c === B; });
+    floors = null;
+    SERIES = [];
+    [A, B].forEach(function (c) {
+      SERIES.push({ k: c + '|trade', c: c, name: CX[c].label + ' 매매', dash: false });
+      SERIES.push({ k: c + '|right', c: c, name: CX[c].label + ' 분양권·입주권', dash: true });
+    });
+    var title = CX[B].label + ' vs ' + CX[A].label + ' 실거래가';
+    $('title').textContent = title; document.title = title;
+    $('gapTitle').textContent = '가격 차이 (' + CX[A].label + ' − ' + CX[B].label + ')';
   }
 
   // ---- 잠금 해제 ---------------------------------------------------------
