@@ -65,7 +65,7 @@
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .key { width: 18px; height: 0; border-top: 2px solid; flex: none; }
   .key.dash { border-top-style: dashed; }
-  .box { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .ring { width: 9px; height: 9px; border-radius: 50%; border: 2px solid; flex: none; }
   .plot { position: relative; height: 300px; }
   .plot.short { height: 220px; }
   .tip {
@@ -357,7 +357,7 @@
   }
   function legendItem(box, kind, color, text) {
     var s = el('span'), k = el('i', kind);
-    if (kind.indexOf('key') === 0) k.style.borderTopColor = color; else k.style.background = color;
+    if (kind.indexOf('key') === 0) k.style.borderTopColor = color; else k.style.borderColor = color;
     s.appendChild(k); s.appendChild(document.createTextNode(text)); box.appendChild(s);
   }
 
@@ -454,19 +454,19 @@
     if (charts.c2) { charts.c2.destroy(); charts.c2 = null; }
     card.hidden = !gaps.length;
     if (!gaps.length) return;
-    var cs = css(CX[A].v), ct = css(CX[B].v);
+    var cs = css(CX[A].v), surface = css('--surface');
     function isRight(r) { return r.a.t === 'right' || r.b.t === 'right'; }
-    function color(r) { return alpha(r.diff >= 0 ? cs : ct, isRight(r) ? 0.45 : 1); }
-    legendItem(lg, 'box', cs, nameOf(A) + ' 쪽이 더 높음');
-    if (gaps.some(function (r) { return r.diff < 0; })) legendItem(lg, 'box', ct, nameOf(B) + ' 쪽이 더 높음');
-    if (gaps.some(isRight)) legendItem(lg, 'box', alpha(cs, 0.45), '분양권·입주권 거래 기준');
+    // 분양권·입주권 거래가 섞인 달은 속이 빈 점으로 구분한다.
+    var fills = gaps.map(function (r) { return isRight(r) ? surface : cs; });
+    legendItem(lg, 'key', cs, nameOf(A) + ' − ' + nameOf(B) + ' (0보다 위면 ' + CX[A].label + ' 쪽이 더 높음)');
+    if (gaps.some(isRight)) legendItem(lg, 'ring', cs, '분양권·입주권 거래 기준');
     charts.c2 = new Chart($('c2'), {
-      type: 'bar',
+      type: 'line',
       data: { datasets: [{
         data: gaps.map(function (r) { return { x: r.mi + 0.5, y: r.diff / 10000 }; }),
-        backgroundColor: gaps.map(color), hoverBackgroundColor: gaps.map(color),
-        hoverBorderColor: css('--text'), hoverBorderWidth: 1.5,
-        borderRadius: 4, maxBarThickness: 22, barPercentage: 0.9, categoryPercentage: 1
+        borderColor: cs, borderWidth: 2, tension: 0,
+        pointRadius: 3.5, pointHoverRadius: 5, pointBorderColor: cs, pointBorderWidth: 2,
+        pointBackgroundColor: fills, pointHoverBackgroundColor: fills, pointHoverBorderColor: cs
       }] },
       options: {
         parsing: false, animation: false, responsive: true, maintainAspectRatio: false,
@@ -486,7 +486,11 @@
             }
           }
         },
-        scales: { x: xScale(rg), y: yScale() }
+        scales: { x: xScale(rg), y: (function () {
+          var y = yScale(); y.beginAtZero = true;
+          y.grid.color = function (c) { return css(c.tick.value === 0 ? '--axis' : '--grid'); };
+          return y;
+        })() }
       }
     });
   }
