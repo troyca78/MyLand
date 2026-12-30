@@ -33,8 +33,13 @@
   h1 { font-size: 20px; margin: 4px 0 2px; }
   h2 { font-size: 15px; margin: 0 0 2px; }
   .sub { color: var(--text-2); font-size: 13px; margin: 0; }
-  .filters { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 16px 0 12px; align-items: center; }
-  .pick { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); flex: 1 1 100%; }
+  .filters { display: flex; flex-direction: column; gap: 14px; margin: 16px 0 12px; }
+  .pick { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+  .fgroup { display: flex; flex-direction: column; gap: 6px; }
+  .flabel { font-size: 13px; font-weight: 600; color: var(--text-2); }
+  #sizes { display: flex; flex-direction: column; gap: 8px; }
+  .srow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .srow .who { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; min-width: 104px; }
   .pick select {
     font: inherit; font-size: 15px; font-weight: 600; color: var(--text); background: var(--surface);
     border: 1px solid var(--axis); border-radius: 8px; padding: 8px 10px; min-width: 180px; max-width: 100%;
@@ -108,8 +113,14 @@
   <div id="app" hidden>
     <div class="filters">
       <label class="pick">비교 단지 <select id="cmp"></select></label>
-      <div class="seg" id="sizes" role="group" aria-label="평형 선택"></div>
-      <div class="seg" id="periods" role="group" aria-label="기간 선택"></div>
+      <div class="fgroup">
+        <div class="flabel" id="sizesLabel">평형 비교</div>
+        <div id="sizes" role="group" aria-labelledby="sizesLabel"></div>
+      </div>
+      <div class="fgroup">
+        <div class="flabel" id="periodsLabel">기간</div>
+        <div class="seg" id="periods" role="group" aria-labelledby="periodsLabel"></div>
+      </div>
     </div>
 
     <div class="tiles" id="tiles"></div>
@@ -159,7 +170,7 @@
   var CX = {}, A = null, B = null, SERIES = [], COMPARE = [], rows2 = [];
   var PYEONG = { 59: '25평형', 84: '34평형' };
   var PERIODS = [{ id: 12, label: '1년' }, { id: 36, label: '3년' }, { id: 0, label: '전체' }];
-  var state = { size: null, period: 36 };
+  var state = { sizes: {}, period: 36 };  // sizes: 단지 id → 고른 평형
   var data = null, charts = {}, hoverMi = null;
 
   function $(id) { return document.getElementById(id); }
@@ -191,26 +202,29 @@
   }
 
   // ---- 데이터 가공 -------------------------------------------------------
-  // 전용면적 정수부로 묶되, 136.63㎡처럼 바로 위 평형(137㎡)에 붙는 면적은 그쪽으로 합친다.
+  // 전용면적 정수부로 묶되, 136.63㎡처럼 같은 단지의 바로 위 평형(137㎡)에 붙는 면적은 그쪽으로 합친다.
   var floors = null;
   function sizeOf(r) {
-    if (!floors) { floors = {}; rows2.forEach(function (t) { floors[Math.floor(t.a)] = true; }); }
+    if (!floors) {
+      floors = {};
+      data.trades.forEach(function (t) { (floors[t.c] = floors[t.c] || {})[Math.floor(t.a)] = true; });
+    }
     var f = Math.floor(r.a);
-    return (r.a - f >= 0.5 && floors[f + 1]) ? f + 1 : f;
+    return (r.a - f >= 0.5 && floors[r.c][f + 1]) ? f + 1 : f;
   }
 
-  function sizeList() {
+  // 한 단지에 있는 평형 목록(오름차순)
+  function sizeList(c) {
     var by = {};
-    rows2.forEach(function (r) { var s = sizeOf(r); (by[s] = by[s] || {})[r.c] = true; });
-    return Object.keys(by).map(Number).sort(function (a, b) {
-      var ca = Object.keys(by[a]).length, cb = Object.keys(by[b]).length;
-      return cb - ca || a - b;
-    }).map(function (s) { return { size: s, only: Object.keys(by[s]).length === 1 ? Object.keys(by[s])[0] : null }; });
+    rows2.forEach(function (r) { if (r.c === c) by[sizeOf(r)] = true; });
+    return Object.keys(by).map(Number).sort(function (a, b) { return a - b; });
   }
+  function nameOf(c) { return CX[c].label + ' ' + state.sizes[c] + '㎡'; }
+  function inSel(r) { return sizeOf(r) === state.sizes[r.c]; }
 
   function range() {
     var last = miOf(data.updated_at), first = Infinity;
-    rows2.forEach(function (r) { if (sizeOf(r) === state.size) first = Math.min(first, miOf(r.d)); });
+    rows2.forEach(function (r) { if (inSel(r)) first = Math.min(first, miOf(r.d)); });
     if (first === Infinity) first = last;
     if (state.period) first = Math.max(first, last - state.period + 1);
     return { min: first, max: last + 1 };
@@ -220,7 +234,7 @@
     var rg = range();
     return rows2.filter(function (r) {
       var mi = miOf(r.d);
-      return sizeOf(r) === state.size && mi >= rg.min && mi < rg.max;
+      return inSel(r) && mi >= rg.min && mi < rg.max;
     });
   }
 
@@ -250,20 +264,35 @@
   }
 
   // ---- 컨트롤 ------------------------------------------------------------
-  function buildControls() {
-    var sizes = sizeList();
-    if (state.size == null || !sizes.some(function (s) { return s.size === state.size; })) {
-      var common = sizes.filter(function (s) { return !s.only; }).map(function (s) { return s.size; });
-      state.size = common.indexOf(84) >= 0 ? 84 : (common[0] != null ? common[0] : sizes[0].size);
+  // 고른 평형이 그 단지에 없으면 기본값으로: 양쪽 84㎡ → 공통 평형 → 각자 첫 평형
+  function fixSizes() {
+    var la = sizeList(A), lb = sizeList(B);
+    function has(l, s) { return l.indexOf(s) >= 0; }
+    if (!has(lb, state.sizes[B])) {
+      var common = lb.filter(function (s) { return has(la, s); });
+      state.sizes[B] = has(lb, 84) ? 84 : (common.length ? common[0] : lb[0]);
     }
+    if (!has(la, state.sizes[A])) {
+      state.sizes[A] = has(la, state.sizes[B]) ? state.sizes[B] : has(la, 84) ? 84 : la[0];
+    }
+    try { localStorage.setItem('sizes', JSON.stringify(state.sizes)); } catch (e) {}
+  }
+  function buildControls() {
+    fixSizes();
     var box = $('sizes'); box.textContent = '';
-    sizes.forEach(function (s) {
-      var b = el('button', null, '전용 ' + s.size + '㎡');
-      var extra = s.only ? CX[s.only].label + '만' : PYEONG[s.size];
-      if (extra) { b.appendChild(document.createTextNode(' ')); b.appendChild(el('small', null, extra)); }
-      b.type = 'button'; b.setAttribute('aria-pressed', String(s.size === state.size));
-      b.onclick = function () { state.size = s.size; buildControls(); render(); };
-      box.appendChild(b);
+    [B, A].forEach(function (c) {
+      var row = el('div', 'srow'), who = el('span', 'who'), d = el('span', 'dot'), seg = el('div', 'seg');
+      d.style.background = css(CX[c].v);
+      who.appendChild(d); who.appendChild(document.createTextNode(CX[c].label));
+      seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', CX[c].label + ' 평형');
+      sizeList(c).forEach(function (s) {
+        var b = el('button', null, s + '㎡');
+        if (PYEONG[s]) { b.appendChild(document.createTextNode(' ')); b.appendChild(el('small', null, PYEONG[s])); }
+        b.type = 'button'; b.setAttribute('aria-pressed', String(s === state.sizes[c]));
+        b.onclick = function () { state.sizes[c] = s; buildControls(); render(); };
+        seg.appendChild(b);
+      });
+      row.appendChild(who); row.appendChild(seg); box.appendChild(row);
     });
     var pb = $('periods'); pb.textContent = '';
     PERIODS.forEach(function (p) {
@@ -282,7 +311,7 @@
       var v = latest[c] = latestOf(g, c, rg);
       var t = el('div', 'tile'), name = el('div', 'name');
       var d = el('span', 'dot'); d.style.background = css(CX[c].v);
-      name.appendChild(d); name.appendChild(document.createTextNode(CX[c].label));
+      name.appendChild(d); name.appendChild(document.createTextNode(nameOf(c)));
       t.appendChild(name);
       t.appendChild(el('div', 'val', v ? eok(v.avg) : '–'));
       t.appendChild(el('div', 'note', v
@@ -298,10 +327,11 @@
       t.appendChild(el('div', 'val', eokSigned(diff)));
       var pct = Math.round(Math.abs(diff) / Math.min(a.avg, b.avg) * 100);
       t.appendChild(el('div', 'note', diff === 0 ? '두 단지 가격이 같음'
-        : CX[diff > 0 ? A : B].label + ' 쪽이 ' + pct + '% 높음 (각 단지 최근 거래월 기준)'));
+        : CX[diff > 0 ? A : B].label + ' 쪽이 ' + pct + '% 높음 (각 단지 최근 거래월 기준'
+          + (state.sizes[A] !== state.sizes[B] ? ', 서로 다른 평형 비교' : '') + ')'));
     } else {
       t.appendChild(el('div', 'val', '–'));
-      t.appendChild(el('div', 'note', '한 단지에만 있는 평형이거나 거래가 없어 비교할 수 없음'));
+      t.appendChild(el('div', 'note', '이 기간에 거래가 없는 쪽이 있어 비교할 수 없음'));
     }
     box.appendChild(t);
   }
@@ -427,8 +457,8 @@
     var cs = css(CX[A].v), ct = css(CX[B].v);
     function isRight(r) { return r.a.t === 'right' || r.b.t === 'right'; }
     function color(r) { return alpha(r.diff >= 0 ? cs : ct, isRight(r) ? 0.45 : 1); }
-    legendItem(lg, 'box', cs, CX[A].label + ' 쪽이 더 높음');
-    if (gaps.some(function (r) { return r.diff < 0; })) legendItem(lg, 'box', ct, CX[B].label + ' 쪽이 더 높음');
+    legendItem(lg, 'box', cs, nameOf(A) + ' 쪽이 더 높음');
+    if (gaps.some(function (r) { return r.diff < 0; })) legendItem(lg, 'box', ct, nameOf(B) + ' 쪽이 더 높음');
     if (gaps.some(isRight)) legendItem(lg, 'box', alpha(cs, 0.45), '분양권·입주권 거래 기준');
     charts.c2 = new Chart($('c2'), {
       type: 'bar',
@@ -450,8 +480,8 @@
               label: function (it) {
                 var r = gaps[it.dataIndex];
                 return ['차이 ' + eokSigned(r.diff),
-                  CX[A].label + ' ' + eok(r.a.avg) + ' (' + r.a.n + '건' + (r.a.t === 'right' ? ', 분양권·입주권' : '') + ')',
-                  CX[B].label + ' ' + eok(r.b.avg) + ' (' + r.b.n + '건' + (r.b.t === 'right' ? ', 분양권·입주권' : '') + ')'];
+                  nameOf(A) + ' ' + eok(r.a.avg) + ' (' + r.a.n + '건' + (r.a.t === 'right' ? ', 분양권·입주권' : '') + ')',
+                  nameOf(B) + ' ' + eok(r.b.avg) + ' (' + r.b.n + '건' + (r.b.t === 'right' ? ', 분양권·입주권' : '') + ')'];
               }
             }
           }
@@ -490,7 +520,7 @@
   }
   function renderMonthly(g, rg) {
     var t = $('monthly'); t.textContent = '';
-    headRow(t, [['월'], [CX[A].label, 1], [CX[B].label, 1], ['차이', 1]]);
+    headRow(t, [['월'], [nameOf(A), 1], [nameOf(B), 1], ['차이', 1]]);
     for (var mi = rg.max - 1; mi >= rg.min; mi--) {
       var a = repOf(g, A, mi), b = repOf(g, B, mi);
       if (!a && !b) continue;
@@ -506,7 +536,18 @@
   }
 
   // ---- 전체 렌더 ---------------------------------------------------------
+  // 평형이 들어간 이름(그래프 계열·차이 제목)은 평형을 바꿀 때마다 다시 만든다.
+  function refreshNames() {
+    SERIES = [];
+    [A, B].forEach(function (c) {
+      SERIES.push({ k: c + '|trade', c: c, name: nameOf(c) + ' 매매', dash: false });
+      SERIES.push({ k: c + '|right', c: c, name: nameOf(c) + ' 분양권·입주권', dash: true });
+    });
+    $('gapTitle').textContent = '가격 차이 (' + nameOf(A) + ' − ' + nameOf(B) + ')';
+  }
+
   function render() {
+    refreshNames();
     var rg = range(), rows = selected(), g = monthly(rows);
     var cv = $('c1'); cv._g = g; cv._rg = rg;
     hoverMi = null; $('tip1').style.display = 'none';
@@ -538,9 +579,14 @@
     COMPARE.forEach(function (id) { var o = el('option', null, CX[id].label); o.value = id; sel.appendChild(o); });
     var saved = null;
     try { saved = localStorage.getItem('cmp'); } catch (e) {}
+    try {
+      var ss = JSON.parse(localStorage.getItem('sizes') || '{}');
+      Object.keys(ss).forEach(function (c) { if (CX[c] && typeof ss[c] === 'number') state.sizes[c] = ss[c]; });
+    } catch (e) {}
     pickCompare(COMPARE.indexOf(saved) >= 0 ? saved : COMPARE[0]);
     sel.onchange = function () {
       try { localStorage.setItem('cmp', sel.value); } catch (e) {}
+      delete state.sizes[sel.value];  // 새 비교 단지는 기준 단지와 같은 평형부터 보여준다
       pickCompare(sel.value); buildControls(); render();
     };
     var u = new Date(json.updated_at);
@@ -558,15 +604,8 @@
   function pickCompare(id) {
     A = id; $('cmp').value = id;
     rows2 = data.trades.filter(function (r) { return r.c === A || r.c === B; });
-    floors = null;
-    SERIES = [];
-    [A, B].forEach(function (c) {
-      SERIES.push({ k: c + '|trade', c: c, name: CX[c].label + ' 매매', dash: false });
-      SERIES.push({ k: c + '|right', c: c, name: CX[c].label + ' 분양권·입주권', dash: true });
-    });
     var title = CX[B].label + ' vs ' + CX[A].label + ' 실거래가';
     $('title').textContent = title; document.title = title;
-    $('gapTitle').textContent = '가격 차이 (' + CX[A].label + ' − ' + CX[B].label + ')';
   }
 
   // ---- 잠금 해제 ---------------------------------------------------------
